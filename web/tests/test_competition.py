@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from ingestion import codabench
@@ -174,9 +176,25 @@ def test_ingest_submissions_main_argparse(monkeypatch: pytest.MonkeyPatch) -> No
     with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
         monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--all-submissions"])
         ingest_submissions.main()
-        mock_async.assert_awaited_once_with(only_latest_per_user=False, competition=None)
+        mock_async.assert_awaited_once_with(only_latest_per_user=False, competition=None, prompt_ids=None)
 
     with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
         monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--only-latest"])
         ingest_submissions.main()
-        mock_async.assert_awaited_once_with(only_latest_per_user=True, competition=None)
+        mock_async.assert_awaited_once_with(only_latest_per_user=True, competition=None, prompt_ids=None)
+
+
+def test_ingest_submissions_main_prompt_ids_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    import ingest_submissions
+
+    ids_file = tmp_path / "ids.txt"
+    ids_file.write_text("t3_301\n\n t3_302 \n", encoding="utf-8")
+
+    with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
+        monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--prompt-ids-file", str(ids_file)])
+        ingest_submissions.main()
+        mock_async.assert_awaited_once_with(
+            only_latest_per_user=None, competition=None, prompt_ids=frozenset({"t3_301", "t3_302"})
+        )

@@ -2,7 +2,7 @@ lazy import logging
 lazy import os
 lazy import tempfile
 lazy import zipfile
-lazy from collections.abc import AsyncIterable, Iterable
+lazy from collections.abc import AsyncIterable, Collection, Iterable
 lazy from typing import Any
 
 lazy import fsspec
@@ -166,8 +166,13 @@ async def ingest_submission(
     submission: Submission,
     system_exists_ok: bool = False,
     accept_null_texts: bool = True,
+    prompt_ids: Collection[str] | None = None,
 ) -> int:
-    """Ingest a submission into the database. Returns the number of affected rows."""
+    """Ingest a submission into the database. Returns the number of affected rows.
+
+    The submission must cover exactly the prompts of each of its tasks, unless `prompt_ids` is given:
+    then it must cover exactly those prompts, which must already be in the database.
+    """
     async with engine.begin() as connection:
         try:
             await connection.execute(
@@ -201,6 +206,14 @@ async def ingest_submission(
                         {"phase_id": phase_id, "task": task},
                     )
                 )
+                if prompt_ids is not None:
+                    if unknown_prompt_ids := frozenset(prompt_ids) - reference_prompt_ids:
+                        raise ValueError(
+                            f"The prompt IDs to require are not in the database for the task '{task}':"
+                            f" {sorted(unknown_prompt_ids)}."
+                        )
+                    reference_prompt_ids = frozenset(prompt_ids)
+
                 submitted_prompt_ids = frozenset(submission_df.index)
 
                 if submitted_prompt_ids != reference_prompt_ids:

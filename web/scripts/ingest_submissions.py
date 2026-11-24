@@ -11,7 +11,7 @@ lazy import datetime
 lazy import logging
 lazy import os
 lazy import zipfile
-lazy from collections.abc import Iterator
+lazy from collections.abc import Collection, Iterator
 
 lazy import pandas as pd
 lazy from tqdm.auto import tqdm
@@ -182,6 +182,7 @@ def _print_ingestion_results(
 async def async_main(
     only_latest_per_user: bool | None = None,
     competition: CompetitionConfig | None = None,
+    prompt_ids: Collection[str] | None = None,
 ) -> None:
     if competition is None:
         competition = ACTIVE_COMPETITION
@@ -218,7 +219,9 @@ async def async_main(
             else:
                 # noinspection PyBroadException
                 try:
-                    affected_rows += await ingest_submission(engine, competition.phase_id, submission)
+                    affected_rows += await ingest_submission(
+                        engine, competition.phase_id, submission, prompt_ids=prompt_ids
+                    )
                     successful.add(submission)
                 except Exception:
                     logging.exception(f"Failed to ingest the submission '{submission}'. See below.")
@@ -248,7 +251,18 @@ def main() -> None:
         default=False,
         help="Ingest only the latest submission for each user.",
     )
+    parser.add_argument(
+        "--prompt-ids-file",
+        default=None,
+        help="File with the prompt IDs (one per line) that each ingested submission must cover exactly,"
+        " instead of all the prompts of the task. They must already be in the database.",
+    )
     args, _ = parser.parse_known_args()
+
+    prompt_ids = None
+    if args.prompt_ids_file is not None:
+        with open(args.prompt_ids_file, encoding="utf-8-sig") as file:
+            prompt_ids = frozenset(line.strip() for line in file if line.strip())
 
     only_latest: bool | None = None
     if args.all_submissions:
@@ -257,7 +271,7 @@ def main() -> None:
         only_latest = True
 
     competition = None if args.competition is None else get_competition(args.competition)
-    asyncio.run(async_main(only_latest_per_user=only_latest, competition=competition))
+    asyncio.run(async_main(only_latest_per_user=only_latest, competition=competition, prompt_ids=prompt_ids))
 
 
 if __name__ == "__main__":

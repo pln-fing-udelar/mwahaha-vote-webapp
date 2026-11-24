@@ -254,6 +254,49 @@ async def test_ingest_submission_and_list_systems(
         await submission.ingest_submission(db_engine, phase_id=1, submission=sub_bad_ids, system_exists_ok=True)
 
 
+async def test_ingest_submission_with_prompt_ids(
+    db_engine: sqlalchemy.ext.asyncio.AsyncEngine,
+    tmp_path: Path,
+) -> None:
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.sql.text("""
+                INSERT INTO prompts (prompt_id, word1, word2, headline, url, prompt, task, phase_id) VALUES
+                ('t3_1', NULL, NULL, 'H1', NULL, NULL, 't3', 1),
+                ('t3_2', NULL, NULL, 'H2', NULL, NULL, 't3', 1),
+                ('t3_3', NULL, NULL, 'H3', NULL, NULL, 't3', 1)
+            """)
+        )
+
+    tsv_file = tmp_path / "sub.tsv"
+    tsv_file.write_text("id\ttext\nt3_2\tJoke two\nt3_3\tJoke three\n", encoding="utf-8")
+    dt = datetime.datetime(2026, 1, 15, tzinfo=datetime.UTC)
+    sub = Submission(id=1, user="partial", date=dt, tasks=["t3"], tests_passed=[True], path_or_url=str(tsv_file))
+
+    # Without the option, the submission must cover every prompt of the task.
+    with pytest.raises(ValueError, match="do not match the reference IDs"):
+        await submission.ingest_submission(db_engine, phase_id=1, submission=sub, system_exists_ok=True)
+
+    # The required prompt IDs must exist in the database.
+    with pytest.raises(ValueError, match="not in the database"):
+        await submission.ingest_submission(
+            db_engine, phase_id=1, submission=sub, system_exists_ok=True, prompt_ids={"t3_2", "t3_9"}
+        )
+
+    # The submission must cover exactly the required prompt IDs.
+    with pytest.raises(ValueError, match="do not match the reference IDs"):
+        await submission.ingest_submission(
+            db_engine, phase_id=1, submission=sub, system_exists_ok=True, prompt_ids={"t3_2"}
+        )
+
+    assert (
+        await submission.ingest_submission(
+            db_engine, phase_id=1, submission=sub, system_exists_ok=True, prompt_ids={"t3_2", "t3_3"}
+        )
+        == 2
+    )
+
+
 def test_print_stats_empty(capsys: pytest.CaptureFixture[str]) -> None:
     submission.print_stats([])
     out = capsys.readouterr().out

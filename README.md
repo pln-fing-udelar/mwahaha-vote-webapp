@@ -94,6 +94,11 @@ Then, run:
 ./scripts/ingest_submissions.py
 ```
 
+By default, each submission must cover all the prompts of the task.
+If the submissions only cover some of them (e.g., a new batch of prompts), pass
+`--prompt-ids-file <file>` with one prompt ID per line. Each ingested submission must then cover exactly those prompts,
+which must already be in the database.
+
 ## Ingest the baseline
 
 Place the `baseline.zip` file under the directory `web/baselines`.
