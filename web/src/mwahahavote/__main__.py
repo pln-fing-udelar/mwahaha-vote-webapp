@@ -23,16 +23,16 @@ lazy from starlette.datastructures import MutableHeaders
 lazy from starlette.responses import FileResponse, RedirectResponse
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from mwahahavote.config import ACTIVE_COMPETITION, Task
+from mwahahavote.config import WEB_COMPETITIONS, CompetitionConfig, Task
 from mwahahavote.database import VoteString
 lazy from mwahahavote import database
 lazy from mwahahavote.database import Battle
 
 logger = logging.getLogger(__name__)
 
-PHASE_ID = ACTIVE_COMPETITION.phase_id
-PROLIFIC_COMPLETION_CODES = ACTIVE_COMPETITION.prolific_completion_codes
-DEFAULT_TASK: Task = ACTIVE_COMPETITION.default_task
+# The web app serves the tasks of `WEB_COMPETITIONS` (or else `COMPETITION`), each competition in its own phase.
+# The default task is the first competition's.
+DEFAULT_TASK: Task = WEB_COMPETITIONS[0].default_task
 
 TURNSTILE_SECRET_KEY = os.environ["TURNSTILE_SECRET_KEY"]
 IS_LOCAL_DEVELOPMENT = "VIRTUAL_HOST" not in os.environ
@@ -280,8 +280,18 @@ async def _get_battle_objects(
         yield _simplify_battle_object(battle)
 
 
+def _task_competition(task: Task) -> CompetitionConfig:
+    return next(competition for competition in WEB_COMPETITIONS if task in competition.task_choices)
+
+
+def _phase_ids() -> list[int]:
+    return list(dict.fromkeys(competition.phase_id for competition in WEB_COMPETITIONS))
+
+
 def _normalize_task(v: Any) -> Task:
-    return v if v in ACTIVE_COMPETITION.task_choices else ACTIVE_COMPETITION.default_task
+    if any(v in competition.task_choices for competition in WEB_COMPETITIONS):
+        return v
+    return WEB_COMPETITIONS[0].default_task
 
 
 def _clamp_batch_size(v: int) -> int:
@@ -333,7 +343,12 @@ async def battles_route(
     return [
         battle
         async for battle in _get_battle_objects(
-            request.state.database_engine, PHASE_ID, request.state.session_id, task, batch_size, ignored_output_ids
+            request.state.database_engine,
+            _task_competition(task).phase_id,
+            request.state.session_id,
+            task,
+            batch_size,
+            ignored_output_ids,
         )
     ]
 
@@ -384,13 +399,13 @@ async def vote_count_route(request: Request) -> int:
 
 @app.get("/votes-per-session")
 async def get_votes_per_session_route(request: Request) -> dict[str, int]:
-    return await database.get_votes_per_session(request.state.database_engine, PHASE_ID)
+    return await database.get_votes_per_session(request.state.database_engine, _phase_ids())
 
 
 @app.get("/votes.csv")
 async def get_votes_route(request: Request) -> Response:
     return Response(
-        content=await database.get_votes_csv(request.state.database_engine, PHASE_ID),
+        content=await database.get_votes_csv(request.state.database_engine, _phase_ids()),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=votes.csv"},
     )
@@ -399,8 +414,8 @@ async def get_votes_route(request: Request) -> Response:
 @app.get("/api/config")
 async def config_route() -> dict[str, Any]:
     return {
-        "competition": ACTIVE_COMPETITION.id,
-        "title": ACTIVE_COMPETITION.title,
+        "competition": ",".join(competition.id for competition in WEB_COMPETITIONS),
+        "title": " & ".join(competition.title for competition in WEB_COMPETITIONS),
         "tasks": [
             {
                 "id": t.id,
@@ -408,9 +423,10 @@ async def config_route() -> dict[str, Any]:
                 "language": t.language,
                 "is_multimodal": t.is_multimodal,
             }
-            for t in ACTIVE_COMPETITION.tasks
+            for competition in WEB_COMPETITIONS
+            for t in competition.tasks
         ],
-        "default_task": ACTIVE_COMPETITION.default_task,
+        "default_task": WEB_COMPETITIONS[0].default_task,
     }
 
 
@@ -426,14 +442,14 @@ async def prolific_finish_route(request: Request, background_tasks: BackgroundTa
 
     comments = str(form_data.get("comments", ""))
 
-    task_str = str(form_data.get("task", ACTIVE_COMPETITION.default_task))
+    task_str = str(form_data.get("task", WEB_COMPETITIONS[0].default_task))
     task: Task = _normalize_task(task_str)
 
     background_tasks.add_task(
         database.prolific_finish, request.state.database_engine, request.state.session_id, comments
     )
 
-    completion_code = PROLIFIC_COMPLETION_CODES.get(task, "")
+    completion_code = _task_competition(task).prolific_completion_codes.get(task, "")
     return RedirectResponse(
         url=f"https://app.prolific.co/submissions/complete?cc={completion_code}",
         status_code=status.HTTP_303_SEE_OTHER,

@@ -18,7 +18,7 @@ import sqlalchemy.sql
 from cachetools import TTLCache
 from cachetools.keys import hashkey
 
-from mwahahavote.config import ACTIVE_COMPETITION, Task
+from mwahahavote.config import WEB_COMPETITIONS, Task, TaskConfig
 
 
 @dataclass(frozen=True)
@@ -32,16 +32,23 @@ class System:
         return self.id == other.id if isinstance(other, type(self)) else NotImplemented
 
 
+def _web_task_configs() -> list[TaskConfig]:
+    return [task_cfg for competition in WEB_COMPETITIONS for task_cfg in competition.tasks]
+
+
 def prompt_id_to_task(prompt_id: str) -> Task:
+    """Returns the task of a prompt among the ones the web app serves, by its prompt ID prefix.
+
+    If none matches, it's the default task of the first competition whose tasks have no prefixes (e.g., HAHA's).
+    """
     for task_cfg in sorted(
-        ACTIVE_COMPETITION.tasks,
-        key=lambda t: max((len(p) for p in t.prompt_id_prefix), default=0),
-        reverse=True,
+        _web_task_configs(), key=lambda t: max((len(p) for p in t.prompt_id_prefix), default=0), reverse=True
     ):
         if task_cfg.prompt_id_prefix and prompt_id.startswith(task_cfg.prompt_id_prefix):
             return task_cfg.id
-    if not any(t.prompt_id_prefix for t in ACTIVE_COMPETITION.tasks):
-        return ACTIVE_COMPETITION.default_task
+    for competition in WEB_COMPETITIONS:
+        if not any(t.prompt_id_prefix for t in competition.tasks):
+            return competition.default_task
     raise ValueError(f"Cannot determine the task for prompt ID '{prompt_id}'")
 
 
@@ -85,7 +92,7 @@ class Prompt:
             task = self.task
         except ValueError:
             return "en"
-        task_cfg = ACTIVE_COMPETITION.task_by_id.get(task)
+        task_cfg = next((t for t in _web_task_configs() if t.id == task), None)
         if task_cfg:
             return task_cfg.language
         return "en"
@@ -779,8 +786,10 @@ async def get_votes_per_system(
     return system_id_to_vote_count
 
 
-async def get_votes_per_session(engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_id: int) -> dict[str, int]:
-    """Returns the non-skip votes per session for a given phase ID."""
+async def get_votes_per_session(
+    engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_ids: Collection[int]
+) -> dict[str, int]:
+    """Returns the non-skip votes per session for the given phase IDs."""
     async with engine.connect() as connection:
         return dict(
             iter(
@@ -788,11 +797,11 @@ async def get_votes_per_session(engine: sqlalchemy.ext.asyncio.AsyncEngine, phas
                     sqlalchemy.sql.text("""
                         SELECT session_id, COUNT(*) AS count
                         FROM votes NATURAL JOIN prompts
-                        WHERE phase_id = :phase_id AND vote != 'n'
+                        WHERE phase_id IN :phase_ids AND vote != 'n'
                         GROUP BY session_id
                         ORDER BY count DESC
-                    """),
-                    {"phase_id": phase_id},
+                    """).bindparams(sqlalchemy.bindparam("phase_ids", expanding=True)),
+                    {"phase_ids": list(phase_ids)},
                 )
             )
         )
@@ -854,8 +863,8 @@ async def get_task_vote_metadata(
         return int(row[0]), row[1], int(row[2]), int(output_count)
 
 
-async def get_votes_csv(engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_id: int) -> str:
-    """Returns the votes for a given phase ID with all associated information formatted as CSV."""
+async def get_votes_csv(engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_ids: Collection[int]) -> str:
+    """Returns the votes for the given phase IDs with all associated information formatted as CSV."""
     async with engine.connect() as connection:
         cursor = await connection.execute(
             sqlalchemy.sql.text("""
@@ -867,12 +876,12 @@ async def get_votes_csv(engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_id: in
                   JOIN outputs o_a ON (votes.prompt_id = o_a.prompt_id AND votes.system_id_a = o_a.system_id)
                   JOIN outputs o_b ON (votes.prompt_id = o_b.prompt_id AND votes.system_id_b = o_b.system_id)
                 WHERE
-                  phase_id = :phase_id
+                  phase_id IN :phase_ids
                 ORDER BY
                   session_id,
                   date
-            """),
-            {"phase_id": phase_id},
+            """).bindparams(sqlalchemy.bindparam("phase_ids", expanding=True)),
+            {"phase_ids": list(phase_ids)},
         )
         rows = cursor.fetchall()
         if not rows:

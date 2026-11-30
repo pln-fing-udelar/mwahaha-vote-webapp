@@ -218,6 +218,28 @@ ACTIVE_COMPETITION = get_active_competition()
 TASK_CHOICES: frozenset[Task] = ACTIVE_COMPETITION.task_choices
 
 
+def get_web_competitions(competition_ids: str | None = None) -> tuple[CompetitionConfig, ...]:
+    """The competitions whose tasks the web app serves.
+
+    They're the ones in `competition_ids` (comma-separated), which defaults to the env var `WEB_COMPETITIONS`.
+    If it's empty, it's only the active competition (`COMPETITION`). The tasks can't repeat across them.
+    """
+    if competition_ids is None:
+        competition_ids = os.getenv("WEB_COMPETITIONS", "")
+    if not (ids := [comp_id.strip() for comp_id in competition_ids.split(",") if comp_id.strip()]):
+        return (ACTIVE_COMPETITION,)
+    competitions = tuple(get_competition(comp_id) for comp_id in dict.fromkeys(comp_id.lower() for comp_id in ids))
+    task_to_competition_id: dict[Task, str] = {}
+    for competition in competitions:
+        for task in competition.task_ids:
+            if (other_id := task_to_competition_id.setdefault(task, competition.id)) != competition.id:
+                raise ValueError(f"The task '{task}' is in both the competitions '{other_id}' and '{competition.id}'.")
+    return competitions
+
+
+WEB_COMPETITIONS = get_web_competitions()
+
+
 def is_only_latest_submission_per_user(competition: CompetitionConfig | None = None) -> bool:
     env_val = os.getenv("ONLY_LATEST_SUBMISSION_PER_USER")
     if env_val is not None:
