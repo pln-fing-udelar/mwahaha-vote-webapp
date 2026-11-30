@@ -693,7 +693,8 @@ def test_to_tstamp_accepts_dates_and_text() -> None:
     assert compute_scores._to_tstamp("2026-01-02 03:04:05+00:00") == round(date.timestamp())
 
 
-async def test_compute_scores_input_csv(tmp_path: Path) -> None:
+async def test_compute_scores_input_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)  # Without an intermediate dir, it writes the votes under `scoring/`.
     csv_file = tmp_path / "votes.csv"
     csv_file.write_text(
         "task,prompt_id,system_id_a,system_id_b,vote,session_id\n"
@@ -717,6 +718,7 @@ async def test_compute_scores_input_csv(tmp_path: Path) -> None:
 def test_compute_scores_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # Without an intermediate dir, it writes the votes and the cache under `scoring/`.
     csv_file = tmp_path / "votes.csv"
     csv_file.write_text(
         "task,prompt_id,system_id_a,system_id_b,vote,session_id\n"
