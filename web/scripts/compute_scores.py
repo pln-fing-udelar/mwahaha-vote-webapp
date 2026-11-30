@@ -150,7 +150,7 @@ def _write_leaderboard(
                 float("NaN"),
             ]
 
-    df.num_battles = df.num_battles.astype(int)  # ty:ignore[unresolved-attribute]
+    df.num_battles = df.num_battles.astype(int)  # ty:ignore[missing-attribute]
     df.reset_index().to_json(output_path, orient="records")
 
     if not quiet:
