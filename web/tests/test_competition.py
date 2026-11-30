@@ -176,12 +176,24 @@ def test_ingest_submissions_main_argparse(monkeypatch: pytest.MonkeyPatch) -> No
     with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
         monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--all-submissions"])
         ingest_submissions.main()
-        mock_async.assert_awaited_once_with(only_latest_per_user=False, competition=None, prompt_ids=None)
+        mock_async.assert_awaited_once_with(
+            only_latest_per_user=False,
+            competition=None,
+            prompt_ids=None,
+            submissions_dir="submissions",
+            only_manual=False,
+        )
 
     with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
         monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--only-latest"])
         ingest_submissions.main()
-        mock_async.assert_awaited_once_with(only_latest_per_user=True, competition=None, prompt_ids=None)
+        mock_async.assert_awaited_once_with(
+            only_latest_per_user=True,
+            competition=None,
+            prompt_ids=None,
+            submissions_dir="submissions",
+            only_manual=False,
+        )
 
 
 def test_ingest_submissions_main_prompt_ids_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -196,5 +208,22 @@ def test_ingest_submissions_main_prompt_ids_file(monkeypatch: pytest.MonkeyPatch
         monkeypatch.setattr("sys.argv", ["ingest_submissions.py", "--prompt-ids-file", str(ids_file)])
         ingest_submissions.main()
         mock_async.assert_awaited_once_with(
-            only_latest_per_user=None, competition=None, prompt_ids=frozenset({"t3_301", "t3_302"})
+            only_latest_per_user=None,
+            competition=None,
+            prompt_ids=frozenset({"t3_301", "t3_302"}),
+            submissions_dir="submissions",
+            only_manual=False,
+        )
+
+    with patch.object(ingest_submissions, "async_main", AsyncMock()) as mock_async:
+        monkeypatch.setattr(
+            "sys.argv", ["ingest_submissions.py", "--manual-only", "--submissions-dir", str(tmp_path / "subs")]
+        )
+        ingest_submissions.main()
+        mock_async.assert_awaited_once_with(
+            only_latest_per_user=None,
+            competition=None,
+            prompt_ids=None,
+            submissions_dir=str(tmp_path / "subs"),
+            only_manual=True,
         )

@@ -96,8 +96,18 @@ Then, run:
 
 By default, each submission must cover all the prompts of the task.
 If the submissions only cover some of them (e.g., a new batch of prompts), pass
-`--prompt-ids-file <file>` with one prompt ID per line. Each ingested submission must then cover exactly those prompts,
-which must already be in the database.
+`--prompt-ids-file <file>` with one prompt ID per line. For each task, each ingested submission must then cover exactly
+the prompts from the file that belong to that task, which must already be in the database.
+
+Other useful options of `ingest_submissions.py`:
+
+- `--submissions-dir <dir>`: read the manual submissions from this directory instead of `submissions/`.
+  A `.zip` file can have a `task-<task>.tsv` file for each task.
+- `--manual-only`: don't fetch the submissions from CodaBench (no `CODABENCH_SESSION_ID` needed).
+
+A system can be ingested in several steps, one for each task: the tasks that a system already has are skipped.
+Similarly, `ingest_prompts.py` has `--prompts-dir <dir>` to read the prompts from a different directory
+than `prompts/`.
 
 ## Ingest the baseline
 

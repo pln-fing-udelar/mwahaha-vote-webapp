@@ -277,10 +277,16 @@ async def test_ingest_submission_with_prompt_ids(
     with pytest.raises(ValueError, match="do not match the reference IDs"):
         await submission.ingest_submission(db_engine, phase_id=1, submission=sub, system_exists_ok=True)
 
-    # The required prompt IDs must exist in the database.
-    with pytest.raises(ValueError, match="not in the database"):
+    # Only the required prompt IDs that are in the database count: the submission has `t3_3`, which isn't required.
+    with pytest.raises(ValueError, match="do not match the reference IDs"):
         await submission.ingest_submission(
             db_engine, phase_id=1, submission=sub, system_exists_ok=True, prompt_ids={"t3_2", "t3_9"}
+        )
+
+    # At least one of the required prompt IDs must belong to the task.
+    with pytest.raises(ValueError, match="None of the prompt IDs"):
+        await submission.ingest_submission(
+            db_engine, phase_id=1, submission=sub, system_exists_ok=True, prompt_ids={"t3_9"}
         )
 
     # The submission must cover exactly the required prompt IDs.
