@@ -227,3 +227,19 @@ def test_ingest_submissions_main_prompt_ids_file(monkeypatch: pytest.MonkeyPatch
             submissions_dir=str(tmp_path / "subs"),
             only_manual=True,
         )
+
+
+def test_restrict_tasks() -> None:
+    mwahaha = config.COMPETITIONS["mwahaha"]
+    assert config.restrict_tasks(mwahaha, "") is mwahaha
+    assert config.restrict_tasks(mwahaha, " , ") is mwahaha
+
+    restricted = config.restrict_tasks(mwahaha, " a-es,a-en ")
+    assert restricted.task_ids == ("a-en", "a-es")  # In the competition's order.
+    assert restricted.default_task == "a-en"
+    assert restricted.phase_id == mwahaha.phase_id
+
+    assert config.restrict_tasks(mwahaha, "b1,a-zh").default_task == "a-zh"  # The default isn't among them.
+
+    with pytest.raises(ValueError, match=r"Unknown tasks \['t3'\]"):
+        config.restrict_tasks(mwahaha, "a-en,t3")

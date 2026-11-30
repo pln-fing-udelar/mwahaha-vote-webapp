@@ -25,6 +25,7 @@ from mwahahavote.__main__ import (
     app,
     fernet_cipher,
 )
+from mwahahavote.config import COMPETITIONS, restrict_tasks
 from mwahahavote.database import Battle, Output, Prompt, System
 
 
@@ -226,6 +227,17 @@ async def test_get_battle_objects_uses_required_system_ids(
     for battle in battles:
         _, system_id_a, system_id_b = main_mod._decrypt_battle_token(battle["token"])
         assert "sys_c" in {system_id_a, system_id_b}
+
+
+async def test_restricted_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_mod, "WEB_COMPETITION", restrict_tasks(COMPETITIONS["mwahaha"], "a-en,a-es"))
+
+    config = await main_mod.config_route()
+    assert [task["id"] for task in config["tasks"]] == ["a-en", "a-es"]
+    assert config["default_task"] == "a-en"
+
+    assert main_mod._normalize_task("a-es") == "a-es"
+    assert main_mod._normalize_task("a-zh") == "a-en"  # Not offered, so it falls back to the default task.
 
 
 async def test_routes_end_to_end(

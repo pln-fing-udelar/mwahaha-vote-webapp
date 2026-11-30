@@ -1,3 +1,4 @@
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Literal
@@ -212,6 +213,23 @@ def get_competition(comp_name: str | None = None) -> CompetitionConfig:
     if comp_name not in COMPETITIONS:
         raise ValueError(f"Unknown competition '{comp_name}'. Available competitions: {', '.join(COMPETITIONS.keys())}")
     return COMPETITIONS[comp_name]
+
+
+def restrict_tasks(competition: CompetitionConfig, task_ids: str) -> CompetitionConfig:
+    """Returns the competition with only the given tasks (comma-separated), in the competition's order.
+
+    If empty, it returns the competition as it is. If the default task isn't among them, the first one is the default.
+    """
+    if not (requested := {task_id.strip() for task_id in task_ids.split(",") if task_id.strip()}):
+        return competition
+    if unknown := requested - competition.task_choices:
+        raise ValueError(
+            f"Unknown tasks {sorted(unknown)} for the competition '{competition.id}'."
+            f" Available tasks: {', '.join(competition.task_ids)}"
+        )
+    tasks = tuple(task for task in competition.tasks if task.id in requested)
+    default_task = competition.default_task if competition.default_task in requested else tasks[0].id
+    return dataclasses.replace(competition, tasks=tasks, default_task=default_task)
 
 
 ACTIVE_COMPETITION = get_active_competition()

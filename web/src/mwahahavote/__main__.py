@@ -23,16 +23,19 @@ lazy from starlette.datastructures import MutableHeaders
 lazy from starlette.responses import FileResponse, RedirectResponse
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from mwahahavote.config import ACTIVE_COMPETITION, Task
+from mwahahavote.config import ACTIVE_COMPETITION, Task, restrict_tasks
 from mwahahavote.database import VoteString
 lazy from mwahahavote import database
 lazy from mwahahavote.database import Battle
 
 logger = logging.getLogger(__name__)
 
-PHASE_ID = ACTIVE_COMPETITION.phase_id
-PROLIFIC_COMPLETION_CODES = ACTIVE_COMPETITION.prolific_completion_codes
-DEFAULT_TASK: Task = ACTIVE_COMPETITION.default_task
+# If set (comma-separated task IDs), the web app only offers these tasks of the competition.
+WEB_COMPETITION = restrict_tasks(ACTIVE_COMPETITION, os.environ.get("TASKS", ""))
+
+PHASE_ID = WEB_COMPETITION.phase_id
+PROLIFIC_COMPLETION_CODES = WEB_COMPETITION.prolific_completion_codes
+DEFAULT_TASK: Task = WEB_COMPETITION.default_task
 
 TURNSTILE_SECRET_KEY = os.environ["TURNSTILE_SECRET_KEY"]
 IS_LOCAL_DEVELOPMENT = "VIRTUAL_HOST" not in os.environ
@@ -281,7 +284,7 @@ async def _get_battle_objects(
 
 
 def _normalize_task(v: Any) -> Task:
-    return v if v in ACTIVE_COMPETITION.task_choices else ACTIVE_COMPETITION.default_task
+    return v if v in WEB_COMPETITION.task_choices else WEB_COMPETITION.default_task
 
 
 def _clamp_batch_size(v: int) -> int:
@@ -399,8 +402,8 @@ async def get_votes_route(request: Request) -> Response:
 @app.get("/api/config")
 async def config_route() -> dict[str, Any]:
     return {
-        "competition": ACTIVE_COMPETITION.id,
-        "title": ACTIVE_COMPETITION.title,
+        "competition": WEB_COMPETITION.id,
+        "title": WEB_COMPETITION.title,
         "tasks": [
             {
                 "id": t.id,
@@ -408,9 +411,9 @@ async def config_route() -> dict[str, Any]:
                 "language": t.language,
                 "is_multimodal": t.is_multimodal,
             }
-            for t in ACTIVE_COMPETITION.tasks
+            for t in WEB_COMPETITION.tasks
         ],
-        "default_task": ACTIVE_COMPETITION.default_task,
+        "default_task": WEB_COMPETITION.default_task,
     }
 
 
@@ -426,7 +429,7 @@ async def prolific_finish_route(request: Request, background_tasks: BackgroundTa
 
     comments = str(form_data.get("comments", ""))
 
-    task_str = str(form_data.get("task", ACTIVE_COMPETITION.default_task))
+    task_str = str(form_data.get("task", WEB_COMPETITION.default_task))
     task: Task = _normalize_task(task_str)
 
     background_tasks.add_task(

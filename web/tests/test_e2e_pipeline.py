@@ -31,7 +31,7 @@ def setup_competition(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COMPETITION", "haha")
     monkeypatch.setattr(config, "ACTIVE_COMPETITION", config.COMPETITIONS["haha"])
     monkeypatch.setattr(config, "TASK_CHOICES", config.COMPETITIONS["haha"].task_choices)
-    monkeypatch.setattr(main_mod, "ACTIVE_COMPETITION", config.COMPETITIONS["haha"])
+    monkeypatch.setattr(main_mod, "WEB_COMPETITION", config.COMPETITIONS["haha"])
     monkeypatch.setattr(main_mod, "DEFAULT_TASK", "t3")
     monkeypatch.setattr(main_mod, "PHASE_ID", 1)
     monkeypatch.setattr(database, "ACTIVE_COMPETITION", config.COMPETITIONS["haha"])

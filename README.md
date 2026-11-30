@@ -54,6 +54,19 @@ The other system in each battle can be any other system for the same prompt.
 Prompts without an output from these systems are not shown, and if no system matches, no battles are shown.
 Leave it unset or empty for the default behavior.
 
+## Offering only some tasks
+
+To make the web app offer only some of the competition's tasks (e.g., the ones with new systems to annotate),
+set the env var `TASKS` to a comma-separated list of task IDs (e.g., `TASKS=a-en,a-es`) and restart the `web` service.
+The task selector then lists only these tasks, a request for another task gets the default task instead,
+and if the competition's default task isn't among them, the first one listed (in the competition's order) is the default.
+An unknown task ID makes the web app fail to start.
+Leave it unset or empty to offer all the tasks.
+
+The tasks have to be from the competition that `COMPETITION` selects, as each competition has its own phase.
+To annotate tasks from different competitions (e.g., HAHA's `t3` and MWAHAHA's `a-en`),
+run a separate deployment for each one.
+
 ## Loading a database dump
 
 Optionally, you can populate the database from a pre-existing dump, such as
