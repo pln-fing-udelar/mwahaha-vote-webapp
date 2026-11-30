@@ -1,3 +1,5 @@
+import argparse
+import csv
 import dataclasses
 import datetime
 import gzip
@@ -11,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import anonymize_dump
 import compute_scores
+import convert_annotation_csvs
 import ingest_baseline
 import ingest_prompts
 import ingest_submissions
@@ -832,3 +835,104 @@ def test_ingest_prompts_dir_option(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     with patch.object(ingest_prompts, "async_main", AsyncMock()) as mock_async_main:
         ingest_prompts.main()
         mock_async_main.assert_awaited_once_with(competition=None, prompts_dir=str(tmp_path))
+
+
+def _write_csv(path: Path, rows: list[tuple[str, str, str]]) -> None:
+    lines = ["prompt_id,headline,joke", *(f'{pid},"{headline}","{joke}"' for pid, headline, joke in rows)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_convert_annotation_csvs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    _write_csv(input_dir / "votes-haha2026-baseline.csv", [("t3_302", "H2", "Joke\tone"), ("t3_301", "H1", "Joke two")])
+    _write_csv(input_dir / "votes-haha2026-dean.csv", [("t3_301", "H1 changed", "Dean 1"), ("t3_302", "H2", "Dean 2")])
+    _write_csv(input_dir / "test-clean-annotations-dean-en.csv", [("en_2001", "E1", "Dean en")])
+    _write_csv(input_dir / "test-clean-annotations-dean-es.csv", [("es_2001", "S1", "Dean es")])
+    _write_csv(input_dir / "test-clean-annotations-baseline-en.csv", [("en_2002", "E2", "Baseline en")])
+    (input_dir / "ignored.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+
+    output_dir = tmp_path / "output"
+    convert_annotation_csvs.convert(str(input_dir), str(output_dir), {"baseline": "new_baseline"})
+
+    out = capsys.readouterr().out
+    assert "Skipping the file 'ignored.csv'" in out
+    assert "headline of the prompt 't3_301' differs for 'dean'" in out
+
+    haha = output_dir / "haha"
+    assert (haha / "submissions" / "new_baseline.tsv").read_text(encoding="utf-8") == (
+        "id\ttext\nt3_301\tJoke two\nt3_302\tJoke one\n"  # Sorted, and the tab was replaced.
+    )
+    assert (haha / "prompts" / "task3_test.tsv").read_text(encoding="utf-8") == "id\theadline\nt3_301\tH1\nt3_302\tH2\n"
+    assert (haha / "prompt_ids.txt").read_text(encoding="utf-8") == "t3_301\nt3_302\n"
+
+    mwahaha = output_dir / "mwahaha"
+    with zipfile.ZipFile(mwahaha / "submissions" / "dean.zip") as zip_file:
+        assert sorted(zip_file.namelist()) == ["task-a-en.tsv", "task-a-es.tsv"]
+        assert zip_file.read("task-a-es.tsv").decode() == "id\ttext\nes_2001\tDean es\n"
+    with zipfile.ZipFile(mwahaha / "submissions" / "new_baseline.zip") as zip_file:
+        assert zip_file.namelist() == ["task-a-en.tsv"]
+    assert (mwahaha / "prompt_ids.txt").read_text(encoding="utf-8") == "en_2001\nen_2002\nes_2001\n"
+
+    # It also reads a `.zip` input.
+    zip_input = tmp_path / "input.zip"
+    with zipfile.ZipFile(zip_input, "w") as zip_file:
+        zip_file.write(input_dir / "votes-haha2026-dean.csv", "folder/votes-haha2026-dean.csv")
+    convert_annotation_csvs.convert(str(zip_input), str(tmp_path / "output_from_zip"))
+    assert (tmp_path / "output_from_zip" / "haha" / "submissions" / "dean.tsv").exists()
+    assert not (tmp_path / "output_from_zip" / "mwahaha").exists()
+
+
+def test_convert_annotation_csvs_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "other.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="No CSV files with known names"):
+        convert_annotation_csvs.convert(str(tmp_path), str(tmp_path / "output"))
+
+    bad_columns = tmp_path / "bad_columns"
+    bad_columns.mkdir()
+    (bad_columns / "votes-haha2026-x.csv").write_text("prompt_id,joke\nt3_1,J\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="needs the columns"):
+        convert_annotation_csvs.convert(str(bad_columns), str(tmp_path / "output"))
+
+    duplicated = tmp_path / "duplicated"
+    duplicated.mkdir()
+    _write_csv(duplicated / "votes-haha2026-x.csv", [("t3_1", "H", "J1"), ("t3_1", "H", "J2")])
+    with pytest.raises(ValueError, match="more than once"):
+        convert_annotation_csvs.convert(str(duplicated), str(tmp_path / "output"))
+
+    assert convert_annotation_csvs._parse_renames(["a=b", "c=d"]) == {"a": "b", "c": "d"}
+    with pytest.raises(argparse.ArgumentTypeError):
+        convert_annotation_csvs._parse_renames(["invalid"])
+
+    valid = tmp_path / "valid"
+    valid.mkdir()
+    _write_csv(valid / "votes-haha2026-x.csv", [("t3_1", "H", "J")])
+    monkeypatch.setattr(
+        "sys.argv", ["convert_annotation_csvs.py", str(valid), str(tmp_path / "main_output"), "--rename", "x=y"]
+    )
+    convert_annotation_csvs.main()
+    assert (tmp_path / "main_output" / "haha" / "submissions" / "y.tsv").exists()
+
+
+def test_convert_annotation_csvs_keeps_quotes_for_the_submission_reader(tmp_path: Path) -> None:
+    from ingestion import submission
+
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    jokes = {
+        "t3_1": '"Quoted": at the start',
+        "t3_2": 'Un "chiste" con comillas',
+        "t3_3": "Sin comillas",
+    }
+    with open(input_dir / "votes-haha2026-x.csv", "w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["prompt_id", "headline", "joke"])
+        writer.writerows((prompt_id, f'"Titular" {prompt_id}', joke) for prompt_id, joke in jokes.items())
+
+    convert_annotation_csvs.convert(str(input_dir), str(tmp_path / "output"))
+
+    df = submission._read_submission_file(str(tmp_path / "output" / "haha" / "submissions" / "x.tsv"))
+    assert df["text"].to_dict() == jokes
+
+    prompts = ingest_prompts.read_prompt_file(str(tmp_path / "output" / "haha" / "prompts" / "task3_test.tsv"))
+    assert prompts["headline"].to_dict() == {prompt_id: f'"Titular" {prompt_id}' for prompt_id in jokes}
