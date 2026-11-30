@@ -663,7 +663,7 @@ function showBattle() {
 }
 
 function initTaskAndBattles() {
-  fetch("api/config")
+  fetch("api/config?annotation=true")
       .then(resp => {
         if (!resp.ok) throw new Error("Config response not ok");
         return resp.json();

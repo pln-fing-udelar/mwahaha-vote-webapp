@@ -786,6 +786,26 @@ async def get_votes_per_system(
     return system_id_to_vote_count
 
 
+async def get_tasks_with_outputs_from_systems(
+    engine: sqlalchemy.ext.asyncio.AsyncEngine, system_ids: Collection[str]
+) -> frozenset[tuple[int, Task]]:
+    """Returns the (phase ID, task) pairs that have at least one output from any of the given systems."""
+    if not system_ids:
+        return frozenset()
+    async with engine.connect() as connection:
+        return frozenset(
+            (phase_id, task)
+            for phase_id, task in await connection.execute(
+                sqlalchemy.sql.text("""
+                    SELECT DISTINCT phase_id, task
+                    FROM outputs NATURAL JOIN prompts
+                    WHERE system_id IN :system_ids
+                """).bindparams(sqlalchemy.bindparam("system_ids", expanding=True)),
+                {"system_ids": list(system_ids)},
+            )
+        )
+
+
 async def get_votes_per_session(
     engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_ids: Collection[int]
 ) -> dict[str, int]:
