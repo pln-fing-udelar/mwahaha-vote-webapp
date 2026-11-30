@@ -70,6 +70,43 @@ curl -sSL https://github.com/pln-fing-udelar/mwahaha-vote-webapp/releases/downlo
 
 If you do this, you can skip the steps involving adding the prompts and ingesting the submissions and baselines.
 
+### Adding the dump to a database that already has data (e.g., production)
+
+The dump drops and recreates the tables (`DROP TABLE IF EXISTS`), which would delete the votes and everything else
+already in the database. To add the MWAHAHA data next to the existing data (e.g., HAHA's), restore the dump
+into a temporary database and copy the rows. In production, the database container is `clasificahumor-database-1`.
+
+```bash
+DB=clasificahumor-database-1
+
+# 1. Back up the current database first.
+docker exec $DB mysqldump -u root -p --set-gtid-purged=OFF mwahaha > /opt/dump-mwahaha-before-merge.sql
+
+# 2. Restore the dump into a temporary database.
+docker exec -i $DB mysql -u root -p -e "CREATE DATABASE dump_tmp"
+curl -sSL https://github.com/pln-fing-udelar/mwahaha-vote-webapp/releases/download/v2026.02.22/dump-mwahaha-sanitized.sql.gz | \
+  gunzip -c | docker exec -i $DB mysql -u root -p dump_tmp
+
+# 3. Check that no system ID is in both (they'd end up sharing outputs). It should print nothing.
+docker exec -i $DB mysql -u root -p mwahaha -e "SELECT system_id FROM dump_tmp.systems WHERE system_id IN (SELECT system_id FROM systems)"
+
+# 4. Copy the rows (all or nothing).
+docker exec -i $DB mysql -u root -p mwahaha -e "
+  START TRANSACTION;
+  INSERT INTO prompts SELECT * FROM dump_tmp.prompts;
+  INSERT IGNORE INTO systems SELECT * FROM dump_tmp.systems;
+  INSERT INTO outputs SELECT * FROM dump_tmp.outputs;
+  INSERT INTO votes SELECT * FROM dump_tmp.votes;
+  INSERT IGNORE INTO prolific SELECT * FROM dump_tmp.prolific;
+  COMMIT;"
+
+# 5. Remove the temporary database.
+docker exec -i $DB mysql -u root -p -e "DROP DATABASE dump_tmp"
+```
+
+The prompt IDs of the two competitions don't overlap (`t3_*` vs `en_*`, `es_*`, etc.), and each competition has its own
+`phase_id`, so the web app and the scoring only see the prompts of the active `COMPETITION`.
+
 ## Add the prompts to the database
 
 First, place the prompt files under the directory `web/prompts/`.
