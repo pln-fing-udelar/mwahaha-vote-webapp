@@ -478,7 +478,7 @@ async def test_routes_end_to_end(
             follow_redirects=False,
         )
         assert resp_finish.status_code == 303
-        assert "app.prolific.co" in resp_finish.headers["location"]
+        assert resp_finish.headers["location"].startswith("https://app.prolific.com/submissions/complete?cc=")
 
         # GET /stats
         resp_stats = await client.get("/stats")
@@ -489,3 +489,24 @@ async def test_routes_end_to_end(
         resp_index = await client.get("/")
         assert resp_index.status_code == 200
         assert "Which Computer Program Output is Funnier?" in resp_index.text
+
+
+async def test_prolific_finish_uses_the_completion_code_of_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def with_engine(scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault("state", {})["database_engine"] = MagicMock()
+        await app(scope, receive, send)
+
+    async def finish(task: str) -> str:
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=with_engine), base_url="http://test"
+        ) as client:
+            response = await client.post("/prolific-finish", data={"task": task}, follow_redirects=False)
+        assert response.status_code == 303
+        return response.headers["location"]
+
+    monkeypatch.setattr(main_mod, "WEB_COMPETITIONS", get_web_competitions("mwahaha,haha"))
+    monkeypatch.setattr(database, "prolific_finish", AsyncMock())
+
+    assert await finish("a-es") == "https://app.prolific.com/submissions/complete?cc=C5SU1Q6U"
+    # HAHA has no code yet, so it goes back without one.
+    assert await finish("t3") == "https://app.prolific.com/submissions/complete?cc="
