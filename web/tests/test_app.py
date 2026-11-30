@@ -533,8 +533,10 @@ async def test_prolific_only(monkeypatch: pytest.MonkeyPatch) -> None:
         response = await client.get("/", params={"PROLIFIC_PID": "pid1", "SESSION_ID": "sess1"})
         assert response.status_code == 200
         assert "only available through Prolific" not in response.text
-        # Later requests come with the cookie, without the URL parameters.
-        assert (await client.get("/index.html")).status_code == 200
+        # The API calls come with the cookie, without the URL parameters.
+        assert (await client.get("/battles")).status_code != 403
+        # But the page needs the parameters, as it shows the Prolific consent, progress, and completion code only then.
+        assert (await client.get("/index.html")).status_code == 403
 
     monkeypatch.setattr(main_mod, "PROLIFIC_ONLY", False)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:

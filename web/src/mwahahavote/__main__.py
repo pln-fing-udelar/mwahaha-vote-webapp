@@ -45,8 +45,9 @@ REQUIRED_SYSTEM_IDS = frozenset(
 )
 
 # If set (e.g., `PROLIFIC_ONLY=1`), only Prolific participants can annotate: the rest get a page saying so,
-# and the API refuses their battles and votes. Prolific sessions are the ones whose ID starts with `prolific-id-`
-# (from the `PROLIFIC_PID` and `SESSION_ID` of the study's URL, and then from the cookie).
+# and the API refuses their battles and votes. The page needs the study's URL, with `PROLIFIC_PID` and `SESSION_ID`,
+# as it shows the Prolific consent, progress, and completion code only then. The API calls don't carry them,
+# so there it's the session (from the cookie) whose ID starts with `prolific-id-`.
 PROLIFIC_ONLY = os.environ.get("PROLIFIC_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
 
 PROLIFIC_ONLY_PAGE = """<!doctype html>
@@ -342,7 +343,7 @@ def _is_blocked_by_prolific_only(request: Request) -> bool:
 @app.get("/")
 @app.get("/index.html")
 async def index_route(request: Request) -> Response:
-    if _is_blocked_by_prolific_only(request):
+    if PROLIFIC_ONLY and not (request.query_params.get("PROLIFIC_PID") and request.query_params.get("SESSION_ID")):
         return HTMLResponse(PROLIFIC_ONLY_PAGE, status_code=status.HTTP_403_FORBIDDEN)
     return FileResponse("src/mwahahavote/static/index.html")
 
