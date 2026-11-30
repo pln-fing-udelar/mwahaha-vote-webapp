@@ -510,3 +510,32 @@ async def test_prolific_finish_uses_the_completion_code_of_the_task(monkeypatch:
     assert await finish("a-es") == "https://app.prolific.com/submissions/complete?cc=C5SU1Q6U"
     # HAHA has no code yet, so it goes back without one.
     assert await finish("t3") == "https://app.prolific.com/submissions/complete?cc="
+
+
+async def test_prolific_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def with_engine(scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault("state", {})["database_engine"] = MagicMock()
+        await app(scope, receive, send)
+
+    monkeypatch.setattr(main_mod, "PROLIFIC_ONLY", True)
+    transport = httpx2.ASGITransport(app=with_engine)
+
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+        for path in ("/", "/index.html"):
+            response = await client.get(path)
+            assert response.status_code == 403
+            assert "only available through Prolific" in response.text
+        assert (await client.get("/battles")).status_code == 403
+        assert (await client.post("/vote", data={})).status_code == 403
+        assert (await client.get("/leaderboard")).status_code == 200
+
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/", params={"PROLIFIC_PID": "pid1", "SESSION_ID": "sess1"})
+        assert response.status_code == 200
+        assert "only available through Prolific" not in response.text
+        # Later requests come with the cookie, without the URL parameters.
+        assert (await client.get("/index.html")).status_code == 200
+
+    monkeypatch.setattr(main_mod, "PROLIFIC_ONLY", False)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (await client.get("/")).status_code == 200

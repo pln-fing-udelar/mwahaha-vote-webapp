@@ -11,3 +11,4 @@ services:
       - TURNSTILE_SECRET_KEY
       - REQUIRED_SYSTEM_IDS
       - WEB_COMPETITIONS
+      - PROLIFIC_ONLY

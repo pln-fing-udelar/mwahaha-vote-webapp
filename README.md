@@ -83,6 +83,11 @@ The completion codes are in each competition's `prolific_completion_codes` (`web
 by task. Update them for new studies. A task without a code sends the participant back without one
 (and logs an error), so set one for every study.
 
+To let only Prolific participants annotate while a study runs, set the env var `PROLIFIC_ONLY=1` and restart the `web`
+service. Visitors without a Prolific session (the `PROLIFIC_PID` and `SESSION_ID` of the study's URL, kept in a cookie)
+then get a page saying that the study is only available through Prolific, and `/battles` and `/vote` refuse them.
+The leaderboard stays public. Unset it to open the annotation to everyone again.
+
 ## Loading a database dump
 
 Optionally, you can populate the database from a pre-existing dump, such as

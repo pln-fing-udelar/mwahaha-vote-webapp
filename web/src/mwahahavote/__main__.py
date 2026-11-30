@@ -20,7 +20,7 @@ lazy import sqlalchemy.ext.asyncio
 lazy from cryptography.fernet import InvalidToken
 lazy from fastapi import HTTPException
 lazy from starlette.datastructures import MutableHeaders
-lazy from starlette.responses import FileResponse, RedirectResponse
+lazy from starlette.responses import FileResponse, HTMLResponse, RedirectResponse
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from mwahahavote.config import WEB_COMPETITIONS, CompetitionConfig, Task
@@ -43,6 +43,26 @@ REQUEST_BATTLE_BATCH_SIZE = 4
 REQUIRED_SYSTEM_IDS = frozenset(
     system_id.strip() for system_id in os.environ.get("REQUIRED_SYSTEM_IDS", "").split(",") if system_id.strip()
 )
+
+# If set (e.g., `PROLIFIC_ONLY=1`), only Prolific participants can annotate: the rest get a page saying so,
+# and the API refuses their battles and votes. Prolific sessions are the ones whose ID starts with `prolific-id-`
+# (from the `PROLIFIC_PID` and `SESSION_ID` of the study's URL, and then from the cookie).
+PROLIFIC_ONLY = os.environ.get("PROLIFIC_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+
+PROLIFIC_ONLY_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Only through Prolific</title>
+  <style>body { font-family: sans-serif; max-width: 40em; margin: 4em auto; padding: 0 1em; line-height: 1.5; }</style>
+</head>
+<body>
+  <p>This study is only available through Prolific.</p>
+  <p lang="es">Este estudio solo está disponible a través de Prolific.</p>
+</body>
+</html>
+"""
 
 SESSION_ID_MAX_AGE = int(timedelta(weeks=1000).total_seconds())
 
@@ -315,6 +335,18 @@ class _VotePayload(BaseModel):
         return _decrypt_battle_token(self.token)
 
 
+def _is_blocked_by_prolific_only(request: Request) -> bool:
+    return PROLIFIC_ONLY and not request.state.session_id.startswith("prolific-id-")
+
+
+@app.get("/")
+@app.get("/index.html")
+async def index_route(request: Request) -> Response:
+    if _is_blocked_by_prolific_only(request):
+        return HTMLResponse(PROLIFIC_ONLY_PAGE, status_code=status.HTTP_403_FORBIDDEN)
+    return FileResponse("src/mwahahavote/static/index.html")
+
+
 @app.get("/healthz")
 async def healthz_route() -> dict[str, str]:
     """Health check endpoint for Docker and load balancers."""
@@ -331,6 +363,8 @@ async def battles_route(
     # We should be good for up to length 16.
     ignored_tokens: Annotated[list[str] | None, Query(alias="ignored_tokens[]")] = None,
 ) -> list[SimplifiedBattleDict]:
+    if _is_blocked_by_prolific_only(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only available through Prolific")
     ignored_output_ids: list[tuple[str, str]] = []
     for ignored_token in ignored_tokens or ():
         try:
@@ -355,6 +389,9 @@ async def battles_route(
 
 @app.post("/vote", status_code=status.HTTP_204_NO_CONTENT)
 async def vote_route(request: Request, background_tasks: BackgroundTasks) -> Response:
+    if _is_blocked_by_prolific_only(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only available through Prolific")
+
     form_data = await request.form()
 
     if not await _passes_turnstile(str(form_data.get("turnstile_token", ""))):
