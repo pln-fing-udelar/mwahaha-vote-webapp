@@ -86,7 +86,7 @@ COMPETITIONS: dict[str, CompetitionConfig] = {
         excluded_session_ids=MWAHAHA_EXCLUDED_SESSION_IDS,
         prolific_completion_codes={
             "a-en": "CC4WY7K5",
-            "a-es": "C5SU1Q6U",
+            "a-es": "CC4WY7K5",
             "a-zh": "C11V5NNR",
             "b1": "CCI5PILX",
             "b2": "C13AY54S",
