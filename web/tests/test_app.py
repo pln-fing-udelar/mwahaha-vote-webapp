@@ -25,6 +25,7 @@ from mwahahavote.__main__ import (
     app,
     fernet_cipher,
 )
+from mwahahavote.config import COMPETITIONS, get_web_competitions
 from mwahahavote.database import Battle, Output, Prompt, System
 
 
@@ -219,13 +220,32 @@ async def test_get_battle_objects_uses_required_system_ids(
     battles = [
         b
         async for b in _get_battle_objects(
-            seeded_db_engine, main_mod.PHASE_ID, "sess_1", main_mod.DEFAULT_TASK, batch_size=2
+            seeded_db_engine,
+            main_mod.WEB_COMPETITIONS[0].phase_id,
+            "sess_1",
+            main_mod.DEFAULT_TASK,
+            batch_size=2,
         )
     ]
     assert len(battles) == 2
     for battle in battles:
         _, system_id_a, system_id_b = main_mod._decrypt_battle_token(battle["token"])
         assert "sys_c" in {system_id_a, system_id_b}
+
+
+async def test_several_competitions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_mod, "WEB_COMPETITIONS", get_web_competitions("mwahaha,haha"))
+
+    config = await main_mod.config_route()
+    assert config["competition"] == "mwahaha,haha"
+    assert [task["id"] for task in config["tasks"]] == ["a-en", "a-es", "a-zh", "b1", "b2", "t3"]
+    assert config["default_task"] == "a-en"  # The first competition's.
+
+    assert main_mod._normalize_task("t3") == "t3"
+    assert main_mod._normalize_task("unknown") == "a-en"
+    assert main_mod._task_competition("t3").phase_id == COMPETITIONS["haha"].phase_id
+    assert main_mod._task_competition("a-es").phase_id == COMPETITIONS["mwahaha"].phase_id
+    assert main_mod._phase_ids() == [COMPETITIONS["mwahaha"].phase_id, COMPETITIONS["haha"].phase_id]
 
 
 async def test_routes_end_to_end(

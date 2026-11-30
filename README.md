@@ -54,6 +54,21 @@ The other system in each battle can be any other system for the same prompt.
 Prompts without an output from these systems are not shown, and if no system matches, no battles are shown.
 Leave it unset or empty for the default behavior.
 
+## Serving the tasks of several competitions
+
+By default, the web app serves the tasks of the competition that `COMPETITION` selects.
+To serve the tasks of several competitions at the same time (e.g., HAHA's `t3` and MWAHAHA's tasks),
+set the env var `WEB_COMPETITIONS` to a comma-separated list of competition IDs (e.g., `WEB_COMPETITIONS=haha,mwahaha`)
+and restart the `web` service.
+The task selector then lists the tasks of all of them, each one with the battles and votes from its own competition's
+phase, and the default task is the first competition's.
+The competitions can't share task IDs (e.g., `mwahaha` and `mwahaha-dev` can't go together),
+and an unknown competition or a repeated task makes the web app fail to start.
+Leave it unset or empty to serve only `COMPETITION`'s tasks.
+
+This only affects the web app. The ingestion and scoring scripts still work on one competition at a time
+(`COMPETITION` or `--competition`), so run them once for each competition.
+
 ## Loading a database dump
 
 Optionally, you can populate the database from a pre-existing dump, such as

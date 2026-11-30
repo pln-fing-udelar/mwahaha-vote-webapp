@@ -468,7 +468,7 @@ async def test_votes_queries_and_stats(
     )
     assert votes_per_sys_excl["sys_c"] == 0
 
-    votes_per_session = await database.get_votes_per_session(seeded_db_engine, phase_id=phase)
+    votes_per_session = await database.get_votes_per_session(seeded_db_engine, phase_ids=[phase])
     assert votes_per_session == {"s1": 2, "s3": 1}
 
     count, latest_date, vote_checksum, output_count = await database.get_task_vote_metadata(
@@ -497,7 +497,7 @@ async def test_votes_queries_and_stats(
     ]
     assert len(scoring_votes_excl) == 0
 
-    votes_csv = await database.get_votes_csv(seeded_db_engine, phase_id=phase)
+    votes_csv = await database.get_votes_csv(seeded_db_engine, phase_ids=[phase])
     async with seeded_db_engine.connect() as conn:
         expected_csv = pd.DataFrame(
             iter(
@@ -523,7 +523,7 @@ async def test_votes_queries_and_stats(
     assert votes_csv == expected_csv
     assert len(votes_csv.strip().splitlines()) == 5  # 1 header + 4 rows
 
-    empty_csv = await database.get_votes_csv(seeded_db_engine, phase_id=999)
+    empty_csv = await database.get_votes_csv(seeded_db_engine, phase_ids=[999])
     assert empty_csv == pd.DataFrame([]).to_csv(index=False)
 
     stats = await database.stats(seeded_db_engine)

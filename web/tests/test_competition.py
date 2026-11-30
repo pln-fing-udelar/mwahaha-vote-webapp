@@ -60,7 +60,7 @@ def test_get_competition(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_prompt_id_to_task_mwahaha(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(database, "ACTIVE_COMPETITION", config.COMPETITIONS["mwahaha"])
+    monkeypatch.setattr(database, "WEB_COMPETITIONS", (config.COMPETITIONS["mwahaha"],))
 
     assert database.prompt_id_to_task("en_joke_1") == "a-en"
     assert database.prompt_id_to_task("es_joke_2") == "a-es"
@@ -73,7 +73,7 @@ def test_prompt_id_to_task_mwahaha(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_prompt_id_to_task_haha(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(database, "ACTIVE_COMPETITION", config.COMPETITIONS["haha"])
+    monkeypatch.setattr(database, "WEB_COMPETITIONS", (config.COMPETITIONS["haha"],))
 
     assert database.prompt_id_to_task("t3_001") == "t3"
     assert database.prompt_id_to_task("random_id") == "t3"
@@ -227,3 +227,27 @@ def test_ingest_submissions_main_prompt_ids_file(monkeypatch: pytest.MonkeyPatch
             submissions_dir=str(tmp_path / "subs"),
             only_manual=True,
         )
+
+
+def test_get_web_competitions() -> None:
+    assert config.get_web_competitions("") == (config.ACTIVE_COMPETITION,)
+    assert config.get_web_competitions(" haha , MWAHAHA,haha") == (
+        config.COMPETITIONS["haha"],
+        config.COMPETITIONS["mwahaha"],
+    )
+
+    with pytest.raises(ValueError, match="Unknown competition"):
+        config.get_web_competitions("haha,nope")
+    with pytest.raises(ValueError, match="The task 'a-en' is in both the competitions 'mwahaha' and 'mwahaha-dev'"):
+        config.get_web_competitions("mwahaha,mwahaha-dev")
+
+
+def test_prompts_of_several_competitions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(database, "WEB_COMPETITIONS", config.get_web_competitions("mwahaha,haha"))
+
+    assert database.prompt_id_to_task("en_2001") == "a-en"
+    assert database.prompt_id_to_task("img_2_200") == "b2"
+    assert database.prompt_id_to_task("t3_301") == "t3"  # HAHA's task has no prefix, so it gets the rest.
+
+    assert database.Prompt(id="t3_301", headline="Titular").language == "es"
+    assert database.Prompt(id="en_2001", headline="Headline").language == "en"
