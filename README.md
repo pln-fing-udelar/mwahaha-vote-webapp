@@ -71,6 +71,18 @@ Leave it unset or empty to serve only `COMPETITION`'s tasks.
 This only affects the web app. The ingestion and scoring scripts still work on one competition at a time
 (`COMPETITION` or `--competition`), so run them once for each competition.
 
+## Prolific studies
+
+To recruit annotators through Prolific, make the study's URL point to the web app with the task in it,
+e.g., `https://example.com/?PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}&task=a-es`.
+Each participant votes in their own session (from `PROLIFIC_PID` and `SESSION_ID`), and after 100 votes, the page
+sends them back to Prolific (`https://app.prolific.com/submissions/complete?cc=<code>`) with the completion code of their task.
+It's simpler to have one study per task, each one with its own completion code.
+
+The completion codes are in each competition's `prolific_completion_codes` (`web/src/mwahahavote/config.py`),
+by task. Update them for new studies. A task without a code sends the participant back without one
+(and logs an error), so set one for every study.
+
 ## Loading a database dump
 
 Optionally, you can populate the database from a pre-existing dump, such as

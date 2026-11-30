@@ -463,9 +463,10 @@ async def prolific_finish_route(request: Request, background_tasks: BackgroundTa
         database.prolific_finish, request.state.database_engine, request.state.session_id, comments
     )
 
-    completion_code = _task_competition(task).prolific_completion_codes.get(task, "")
+    if not (completion_code := _task_competition(task).prolific_completion_codes.get(task)):
+        logger.error(f"There's no Prolific completion code for the task '{task}'. Set it in the competition's config.")
     return RedirectResponse(
-        url=f"https://app.prolific.co/submissions/complete?cc={completion_code}",
+        url=f"https://app.prolific.com/submissions/complete?cc={completion_code or ''}",
         status_code=status.HTTP_303_SEE_OTHER,
     )
 
