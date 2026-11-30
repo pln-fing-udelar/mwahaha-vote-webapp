@@ -17,6 +17,14 @@ repos:
         language: system
         types_or: [ python, pyi, jupyter ]
         require_serial: true
+      # Fail if web/pyproject.toml changed without re-locking (CI runs `uv sync --locked`).
+      - id: uv-lock-check
+        name: uv lock in sync
+        entry: uv lock --check --directory web
+        language: system
+        files: ^web/(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+        require_serial: true
       # ty checks the full configured project to catch type errors in unchanged callers/dependents.
       - id: types
         name: types
