@@ -52,6 +52,8 @@ set the env var `REQUIRED_SYSTEM_IDS` to a comma-separated list of system IDs
 (e.g., `REQUIRED_SYSTEM_IDS=system1,system2`) and restart the `web` service.
 The other system in each battle can be any other system for the same prompt.
 Prompts without an output from these systems are not shown, and if no system matches, no battles are shown.
+The voting page also lists only the tasks that have outputs from these systems (if the default task isn't one of them,
+the first one is the default), while the leaderboard still shows every task.
 Leave it unset or empty for the default behavior.
 
 ## Serving the tasks of several competitions

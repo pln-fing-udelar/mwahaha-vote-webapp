@@ -1,4 +1,5 @@
 import re
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -236,7 +237,8 @@ async def test_get_battle_objects_uses_required_system_ids(
 async def test_several_competitions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main_mod, "WEB_COMPETITIONS", get_web_competitions("mwahaha,haha"))
 
-    config = await main_mod.config_route()
+    request: Any = SimpleNamespace()  # Without `annotation`, it doesn't use the request.
+    config = await main_mod.config_route(request)
     assert config["competition"] == "mwahaha,haha"
     assert [task["id"] for task in config["tasks"]] == ["a-en", "a-es", "a-zh", "b1", "b2", "t3"]
     assert config["default_task"] == "a-en"  # The first competition's.
@@ -246,6 +248,76 @@ async def test_several_competitions(monkeypatch: pytest.MonkeyPatch) -> None:
     assert main_mod._task_competition("t3").phase_id == COMPETITIONS["haha"].phase_id
     assert main_mod._task_competition("a-es").phase_id == COMPETITIONS["mwahaha"].phase_id
     assert main_mod._phase_ids() == [COMPETITIONS["mwahaha"].phase_id, COMPETITIONS["haha"].phase_id]
+
+
+async def test_config_lists_only_the_tasks_of_the_required_systems(
+    db_engine: sqlalchemy.ext.asyncio.AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    phase = main_mod.WEB_COMPETITIONS[0].phase_id
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.sql.text(f"""
+                INSERT INTO prompts (prompt_id, word1, word2, headline, url, prompt, task, phase_id) VALUES
+                ('en_1', NULL, NULL, 'H1', NULL, NULL, 'a-en', {phase}),
+                ('es_1', NULL, NULL, 'H2', NULL, NULL, 'a-es', {phase}),
+                ('zh_1', NULL, NULL, 'H3', NULL, NULL, 'a-zh', {phase}),
+                ('es_9', NULL, NULL, 'H4', NULL, NULL, 'a-es', {phase + 1})
+            """)
+        )
+        await conn.execute(sqlalchemy.sql.text("INSERT INTO systems (system_id) VALUES ('old'), ('new'), ('other')"))
+        await conn.execute(
+            sqlalchemy.sql.text("""
+                INSERT INTO outputs (prompt_id, system_id, text) VALUES
+                ('en_1', 'old', 'A'), ('es_1', 'old', 'B'), ('zh_1', 'old', 'C'),
+                ('es_1', 'new', 'D'), ('zh_1', 'new', 'E'),
+                ('es_9', 'other', 'F')
+            """)
+        )
+    request: Any = SimpleNamespace(state=SimpleNamespace(database_engine=db_engine))
+
+    def task_ids(config: dict[str, Any]) -> list[str]:
+        return [task["id"] for task in config["tasks"]]
+
+    all_tasks = list(main_mod.WEB_COMPETITIONS[0].task_ids)
+
+    monkeypatch.setattr(main_mod, "REQUIRED_SYSTEM_IDS", frozenset({"new"}))
+    config = await main_mod.config_route(request, annotation=True)
+    assert task_ids(config) == ["a-es", "a-zh"]
+    assert config["default_task"] == "a-es"  # The default task (`a-en`) has no outputs from `new`.
+
+    # The leaderboard still gets every task.
+    config = await main_mod.config_route(request)
+    assert task_ids(config) == all_tasks
+    assert config["default_task"] == "a-en"
+
+    # Outputs from another phase don't count.
+    monkeypatch.setattr(main_mod, "REQUIRED_SYSTEM_IDS", frozenset({"other"}))
+    config = await main_mod.config_route(request, annotation=True)
+    assert task_ids(config) == []
+    assert config["default_task"] == "a-en"
+
+    monkeypatch.setattr(main_mod, "REQUIRED_SYSTEM_IDS", frozenset())
+    assert task_ids(await main_mod.config_route(request, annotation=True)) == all_tasks
+
+    assert await database.get_tasks_with_outputs_from_systems(db_engine, ()) == frozenset()
+
+    # With several competitions, each task counts the outputs in its own competition's phase.
+    haha_phase = COMPETITIONS["haha"].phase_id
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.sql.text(
+                "INSERT INTO prompts (prompt_id, word1, word2, headline, url, prompt, task, phase_id)"
+                f" VALUES ('t3_1', NULL, NULL, 'H5', NULL, NULL, 't3', {haha_phase})"
+            )
+        )
+        await conn.execute(
+            sqlalchemy.sql.text("INSERT INTO outputs (prompt_id, system_id, text) VALUES ('t3_1', 'new', 'G')")
+        )
+    monkeypatch.setattr(main_mod, "WEB_COMPETITIONS", get_web_competitions("mwahaha,haha"))
+    monkeypatch.setattr(main_mod, "REQUIRED_SYSTEM_IDS", frozenset({"new"}))
+    config = await main_mod.config_route(request, annotation=True)
+    assert task_ids(config) == ["a-es", "a-zh", "t3"]
+    assert config["default_task"] == "a-es"
 
 
 async def test_routes_end_to_end(

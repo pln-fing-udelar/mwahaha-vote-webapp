@@ -412,7 +412,22 @@ async def get_votes_route(request: Request) -> Response:
 
 
 @app.get("/api/config")
-async def config_route() -> dict[str, Any]:
+async def config_route(request: Request, annotation: bool = False) -> dict[str, Any]:
+    """Returns the configuration of the served competitions.
+
+    With `annotation` (the voting page) and `REQUIRED_SYSTEM_IDS` set, it only lists the tasks with outputs from these
+    systems (in each task's competition phase), as the rest have no battles. The default task is then one of them
+    (if any), and the leaderboard still gets every task.
+    """
+    tasks = [(competition, t) for competition in WEB_COMPETITIONS for t in competition.tasks]
+    default_task = WEB_COMPETITIONS[0].default_task
+    if annotation and REQUIRED_SYSTEM_IDS:
+        tasks_with_outputs = await database.get_tasks_with_outputs_from_systems(
+            request.state.database_engine, REQUIRED_SYSTEM_IDS
+        )
+        tasks = [(competition, t) for competition, t in tasks if (competition.phase_id, t.id) in tasks_with_outputs]
+        if tasks and default_task not in {t.id for _, t in tasks}:
+            default_task = tasks[0][1].id
     return {
         "competition": ",".join(competition.id for competition in WEB_COMPETITIONS),
         "title": " & ".join(competition.title for competition in WEB_COMPETITIONS),
@@ -423,10 +438,9 @@ async def config_route() -> dict[str, Any]:
                 "language": t.language,
                 "is_multimodal": t.is_multimodal,
             }
-            for competition in WEB_COMPETITIONS
-            for t in competition.tasks
+            for _, t in tasks
         ],
-        "default_task": WEB_COMPETITIONS[0].default_task,
+        "default_task": default_task,
     }
 
 
