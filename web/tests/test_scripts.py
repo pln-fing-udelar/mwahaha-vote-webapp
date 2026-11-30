@@ -767,3 +767,68 @@ def test_compute_scores_cli(
     )
     compute_scores.main()
     assert capsys.readouterr().out == ""
+
+
+async def test_ingest_submissions_per_task_and_subset(
+    db_engine: sqlalchemy.ext.asyncio.AsyncEngine,
+    tmp_path: Path,
+) -> None:
+    """The same system can be ingested for different tasks, in different steps and with a subset of the prompts."""
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            sqlalchemy.sql.text(
+                "INSERT INTO prompts (prompt_id, word1, word2, headline, url, prompt, task, phase_id) VALUES"
+                " ('en_1', NULL, NULL, 'H1', NULL, NULL, 'a-en', 15785),"
+                " ('en_2', NULL, NULL, 'H2', NULL, NULL, 'a-en', 15785),"
+                " ('es_1', NULL, NULL, 'H3', NULL, NULL, 'a-es', 15785),"
+                " ('es_2', NULL, NULL, 'H4', NULL, NULL, 'a-es', 15785)"
+            )
+        )
+
+    subs_dir = tmp_path / "subs"
+    subs_dir.mkdir()
+
+    def write_zip(files: dict[str, str]) -> None:
+        with zipfile.ZipFile(subs_dir / "sys.zip", "w") as zip_file:
+            for name, content in files.items():
+                zip_file.writestr(name, content)
+
+    @asynccontextmanager
+    async def fake_create_engine() -> Any:
+        yield db_engine
+
+    async def run() -> None:
+        with patch("mwahahavote.database.create_engine", fake_create_engine):
+            await ingest_submissions.async_main(
+                competition=config.get_competition("mwahaha"),
+                prompt_ids={"en_1", "es_1"},
+                submissions_dir=str(subs_dir),
+                only_manual=True,
+            )
+
+    async def outputs() -> set[tuple[str, str]]:
+        async with db_engine.connect() as conn:
+            return {
+                (row[0], row[1])
+                for row in await conn.execute(sqlalchemy.sql.text("SELECT prompt_id, system_id FROM outputs"))
+            }
+
+    write_zip({"task-a-en.tsv": "id\ttext\nen_1\tJ1\n"})
+    await run()
+    assert await outputs() == {("en_1", "sys")}
+
+    # The system already exists, but now it has a new task. The ingested one is skipped (it would be a duplicate).
+    write_zip({"task-a-en.tsv": "id\ttext\nen_1\tJ1\n", "task-a-es.tsv": "id\ttext\nes_1\tJ2\n"})
+    await run()
+    assert await outputs() == {("en_1", "sys"), ("es_1", "sys")}
+
+    # Nothing is pending now.
+    await run()
+    assert await outputs() == {("en_1", "sys"), ("es_1", "sys")}
+
+
+def test_ingest_prompts_dir_option(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("sys.argv", ["ingest_prompts.py", "--prompts-dir", str(tmp_path)])
+    with patch.object(ingest_prompts, "async_main", AsyncMock()) as mock_async_main:
+        ingest_prompts.main()
+        mock_async_main.assert_awaited_once_with(competition=None, prompts_dir=str(tmp_path))

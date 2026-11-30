@@ -86,6 +86,23 @@ async def list_ingested_system_ids(engine: sqlalchemy.ext.asyncio.AsyncEngine) -
             yield row[0]
 
 
+async def list_ingested_system_tasks(
+    engine: sqlalchemy.ext.asyncio.AsyncEngine, phase_id: int
+) -> frozenset[tuple[str, str]]:
+    """List the (system ID, task) pairs that have outputs in the database for the given phase."""
+    async with engine.begin() as connection:
+        return frozenset(
+            (row[0], row[1])
+            for row in await connection.execute(
+                sqlalchemy.sql.text(
+                    "SELECT DISTINCT o.system_id, p.task FROM outputs o JOIN prompts p ON o.prompt_id = p.prompt_id"
+                    " WHERE p.phase_id = :phase_id"
+                ),
+                {"phase_id": phase_id},
+            )
+        )
+
+
 def _mysql_insert_on_conflict_update(
     table: SQLTable, connection: Any, keys: list[str], data_iter: Iterable[tuple]
 ) -> int:
@@ -171,7 +188,8 @@ async def ingest_submission(
     """Ingest a submission into the database. Returns the number of affected rows.
 
     The submission must cover exactly the prompts of each of its tasks, unless `prompt_ids` is given:
-    then it must cover exactly those prompts, which must already be in the database.
+    then, for each task, it must cover exactly the prompts from `prompt_ids` that belong to that task
+    (they must already be in the database).
     """
     async with engine.begin() as connection:
         try:
@@ -207,12 +225,12 @@ async def ingest_submission(
                     )
                 )
                 if prompt_ids is not None:
-                    if unknown_prompt_ids := frozenset(prompt_ids) - reference_prompt_ids:
+                    # `prompt_ids` can include the prompts of several tasks, so we only keep the ones from this task.
+                    if not (task_prompt_ids := frozenset(prompt_ids) & reference_prompt_ids):
                         raise ValueError(
-                            f"The prompt IDs to require are not in the database for the task '{task}':"
-                            f" {sorted(unknown_prompt_ids)}."
+                            f"None of the prompt IDs to require are in the database for the task '{task}'."
                         )
-                    reference_prompt_ids = frozenset(prompt_ids)
+                    reference_prompt_ids = task_prompt_ids
 
                 submitted_prompt_ids = frozenset(submission_df.index)
 

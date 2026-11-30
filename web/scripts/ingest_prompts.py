@@ -47,7 +47,7 @@ def read_prompt_files(dir_: str, competition: CompetitionConfig | None = None) -
     return pd.concat(read_prompt_file(os.path.join(dir_, filename), competition) for filename in tsv_files)
 
 
-async def async_main(competition: CompetitionConfig | None = None) -> None:
+async def async_main(competition: CompetitionConfig | None = None, prompts_dir: str = "prompts/") -> None:
     if competition is None:
         competition = ACTIVE_COMPETITION
 
@@ -55,7 +55,7 @@ async def async_main(competition: CompetitionConfig | None = None) -> None:
         print(
             "Number of rows affected:",
             await connection.run_sync(
-                lambda sync_connection: read_prompt_files("prompts/", competition).to_sql(
+                lambda sync_connection: read_prompt_files(prompts_dir, competition).to_sql(
                     "prompts", sync_connection, if_exists="append"
                 )
             ),
@@ -71,9 +71,14 @@ def main() -> None:
         default=None,
         help=f"Competition to target (default: {ACTIVE_COMPETITION.id}, or $COMPETITION env var).",
     )
+    parser.add_argument(
+        "--prompts-dir",
+        default="prompts/",
+        help="Directory with the prompt `.tsv` files to ingest (default: %(default)s).",
+    )
     args, _ = parser.parse_known_args()
     competition = get_competition(args.competition) if args.competition is not None else None
-    asyncio.run(async_main(competition=competition))
+    asyncio.run(async_main(competition=competition, prompts_dir=args.prompts_dir))
 
 
 if __name__ == "__main__":

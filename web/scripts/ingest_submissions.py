@@ -18,7 +18,7 @@ lazy from tqdm.auto import tqdm
 
 lazy import mwahahavote.database
 lazy from ingestion.codabench import Submission, list_submissions
-lazy from ingestion.submission import ingest_submission, list_ingested_system_ids, print_stats
+lazy from ingestion.submission import ingest_submission, list_ingested_system_tasks, print_stats
 lazy from mwahahavote.config import (
     ACTIVE_COMPETITION,
     COMPETITION_CHOICES,
@@ -67,15 +67,17 @@ def _collect_codabench_submissions(competition: CompetitionConfig | None = None)
     ]
 
 
-def _collect_manual_submissions(competition: CompetitionConfig | None = None) -> list[Submission]:
+def _collect_manual_submissions(
+    competition: CompetitionConfig | None = None, submissions_dir: str = "submissions"
+) -> list[Submission]:
     if competition is None:
         competition = ACTIVE_COMPETITION
-    if not (os.path.exists("submissions") and os.path.isdir("submissions")):
+    if not os.path.isdir(submissions_dir):
         return []
 
     manual_submissions: list[Submission] = []
-    for filename in sorted(os.listdir("submissions")):
-        path = os.path.join("submissions", filename)
+    for filename in sorted(os.listdir(submissions_dir)):
+        path = os.path.join(submissions_dir, filename)
         if not os.path.isfile(path):
             continue
         if filename.endswith(".zip"):
@@ -183,6 +185,8 @@ async def async_main(
     only_latest_per_user: bool | None = None,
     competition: CompetitionConfig | None = None,
     prompt_ids: Collection[str] | None = None,
+    submissions_dir: str = "submissions",
+    only_manual: bool = False,
 ) -> None:
     if competition is None:
         competition = ACTIVE_COMPETITION
@@ -195,32 +199,40 @@ async def async_main(
 
     valid_submissions: list[Submission] = []
 
-    if competition.allow_codabench:
+    if competition.allow_codabench and not only_manual:
         valid_submissions.extend(_collect_codabench_submissions(competition))
 
-    manual_submissions = _collect_manual_submissions(competition)
+    manual_submissions = _collect_manual_submissions(competition, submissions_dir)
     valid_submissions.extend(manual_submissions)
-    print(f"Obtained {len(manual_submissions)} manual submissions placed under `submissions/`.\n")
+    print(f"Obtained {len(manual_submissions)} manual submissions placed under `{submissions_dir}`.\n")
 
     submissions_to_ingest = _filter_submissions_to_ingest(
         valid_submissions, only_latest_per_user, competition.ignored_users
     )
 
     async with mwahahavote.database.create_engine() as engine:
-        already_ingested_system_ids = frozenset({system_id async for system_id in list_ingested_system_ids(engine)})
+        # A system can be ingested in several steps, each with different tasks. We skip the tasks already ingested.
+        already_ingested_system_tasks = await list_ingested_system_tasks(engine, competition.phase_id)
 
         affected_rows = 0
         successful: set[Submission] = set()
         skipped: set[Submission] = set()
 
         for submission in tqdm(submissions_to_ingest, desc="Ingesting submissions", unit="submission"):
-            if submission.system_id in already_ingested_system_ids:
+            pending_tasks = [
+                task for task in submission.tasks if (submission.system_id, task) not in already_ingested_system_tasks
+            ]
+            if not pending_tasks:
                 skipped.add(submission)
             else:
                 # noinspection PyBroadException
                 try:
                     affected_rows += await ingest_submission(
-                        engine, competition.phase_id, submission, prompt_ids=prompt_ids
+                        engine,
+                        competition.phase_id,
+                        dataclasses.replace(submission, tasks=pending_tasks, tests_passed=[True] * len(pending_tasks)),
+                        system_exists_ok=True,
+                        prompt_ids=prompt_ids,
                     )
                     successful.add(submission)
                 except Exception:
@@ -257,6 +269,17 @@ def main() -> None:
         help="File with the prompt IDs (one per line) that each ingested submission must cover exactly,"
         " instead of all the prompts of the task. They must already be in the database.",
     )
+    parser.add_argument(
+        "--submissions-dir",
+        default="submissions",
+        help="Directory with the manual submissions (`.tsv` or `.zip` files) to ingest (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--manual-only",
+        action="store_true",
+        default=False,
+        help="Ingest only the manual submissions from the submissions directory, without fetching from CodaBench.",
+    )
     args, _ = parser.parse_known_args()
 
     prompt_ids = None
@@ -271,7 +294,15 @@ def main() -> None:
         only_latest = True
 
     competition = None if args.competition is None else get_competition(args.competition)
-    asyncio.run(async_main(only_latest_per_user=only_latest, competition=competition, prompt_ids=prompt_ids))
+    asyncio.run(
+        async_main(
+            only_latest_per_user=only_latest,
+            competition=competition,
+            prompt_ids=prompt_ids,
+            submissions_dir=args.submissions_dir,
+            only_manual=args.manual_only,
+        )
+    )
 
 
 if __name__ == "__main__":
