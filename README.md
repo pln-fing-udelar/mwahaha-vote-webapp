@@ -109,6 +109,56 @@ A system can be ingested in several steps, one for each task: the tasks that a s
 Similarly, `ingest_prompts.py` has `--prompts-dir <dir>` to read the prompts from a different directory
 than `prompts/`.
 
+## Ingest outputs from CSV files
+
+To ingest the outputs of some systems that come as CSV files with the columns `prompt_id`, `headline`, and `joke`
+(in a directory or a `.zip`), named `votes-haha2026-<system>.csv` (HAHA task 3)
+or `test-clean-annotations-<system>-<en|es>.csv` (MWAHAHA tasks `a-en` and `a-es`),
+convert them to the files that the ingestion scripts read:
+
+```bash
+./scripts/convert_annotation_csvs.py ~/Downloads/files.zip /tmp/converted --rename baseline=new_baseline
+```
+
+`--rename OLD=NEW` (repeatable) gives a system a different ID (e.g., to not clash with an existing one).
+This writes `/tmp/converted/haha/` and `/tmp/converted/mwahaha/`, each with the submissions (`submissions/`)
+and the IDs of the prompts that they cover (`prompt_ids.txt`).
+HAHA also gets `prompts/task3_test.tsv`, as the CSV files include the headlines.
+
+Then, ingest them (each competition in its own database phase). For HAHA, set `COMPETITION=haha`.
+The first command adds the prompts, so skip it if they're already in the database
+(e.g., production already has the HAHA 2026 evaluation prompts, `t3_301` to `t3_600`), as it'd fail with duplicate keys:
+
+```bash
+COMPETITION=haha ./scripts/ingest_prompts.py --prompts-dir /tmp/converted/haha/prompts
+COMPETITION=haha ./scripts/ingest_submissions.py --manual-only \
+  --submissions-dir /tmp/converted/haha/submissions --prompt-ids-file /tmp/converted/haha/prompt_ids.txt
+```
+
+For MWAHAHA (whose prompts are already in the database, e.g., from the dump):
+
+```bash
+COMPETITION=mwahaha ./scripts/ingest_submissions.py --manual-only \
+  --submissions-dir /tmp/converted/mwahaha/submissions --prompt-ids-file /tmp/converted/mwahaha/prompt_ids.txt
+```
+
+To then make every battle include one of these systems, see [Requiring a system in every battle](#requiring-a-system-in-every-battle).
+
+### Replacing outputs that were already ingested
+
+`ingest_submissions.py` skips the (system, task) pairs that are already in the database, so to load corrected files,
+first delete the outputs to replace. Only do it when no vote references them (the votes point to the outputs).
+For example, for the system `my_system` in the task `a-en` of MWAHAHA's evaluation phase:
+
+```bash
+mycli ... -e "SELECT COUNT(*) FROM votes v NATURAL JOIN prompts p
+  WHERE p.phase_id = 15785 AND p.task = 'a-en' AND 'my_system' IN (v.system_id_a, v.system_id_b)"  # It should be 0.
+mycli ... -e "DELETE o FROM outputs o NATURAL JOIN prompts p
+  WHERE p.phase_id = 15785 AND p.task = 'a-en' AND o.system_id = 'my_system'"
+```
+
+Then, run the conversion and ingestion commands above again with the corrected files.
+
 ## Ingest the baseline
 
 Place the `baseline.zip` file under the directory `web/baselines`.

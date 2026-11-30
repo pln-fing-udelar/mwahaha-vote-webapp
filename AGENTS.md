@@ -50,6 +50,7 @@ and the system uses FastChat's Bradley-Terry / Elo ranking to score submissions.
 - `ingest_prompts.py`: Load prompts from TSV files in `web/prompts/`
 - `ingest_submissions.py`: Fetch from CodaBench API (`codabench.py`, validated with Pydantic `BaseModel` / `TypeAdapter` over `httpx2`) or manual `.tsv`/`.zip` files in `web/submissions/`
 - `ingest_baseline.py`: Load baseline from `web/baselines/baseline.zip`
+- `convert_annotation_csvs.py`: Convert CSV files with systems' outputs (HAHA `votes-haha2026-*.csv`, MWAHAHA `test-clean-annotations-*.csv`) into the prompts/submissions files and prompt ID lists that the ingestion scripts read
 
 **Scoring Pipeline** (`web/scripts/compute_scores.sh` or `web/scripts/compute_scores.py`):
 
