@@ -507,7 +507,8 @@ async def test_prolific_finish_uses_the_completion_code_of_the_task(monkeypatch:
     monkeypatch.setattr(main_mod, "WEB_COMPETITIONS", get_web_competitions("mwahaha,haha"))
     monkeypatch.setattr(database, "prolific_finish", AsyncMock())
 
-    assert await finish("a-es") == "https://app.prolific.com/submissions/complete?cc=C5SU1Q6U"
+    a_es_code = COMPETITIONS["mwahaha"].prolific_completion_codes["a-es"]
+    assert await finish("a-es") == f"https://app.prolific.com/submissions/complete?cc={a_es_code}"
     # HAHA has no code yet, so it goes back without one.
     assert await finish("t3") == "https://app.prolific.com/submissions/complete?cc="
 
