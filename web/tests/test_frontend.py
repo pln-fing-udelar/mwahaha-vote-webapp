@@ -108,6 +108,9 @@ async def test_voting_page_flow(browser: Browser, live_server_url: str) -> None:
     assert toast_text is not None and "CAPTCHA" in toast_text
     assert len(vote_requests) == 0
 
+    # A Turnstile error is handled (so Turnstile retries without throwing it)
+    assert await page.evaluate("onTurnstileError('300010')") is True
+
     # Provide Turnstile token, mark left as offensive, and vote left ("a")
     await page.evaluate("onTurnstileSuccess('test-turnstile-token')")
     await page.check("#is-offensive-left")

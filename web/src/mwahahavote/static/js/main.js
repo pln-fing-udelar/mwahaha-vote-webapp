@@ -559,6 +559,15 @@ function onTurnstileSuccess(token) {
   turnstileToken = token;
 }
 
+// Turnstile retries the challenge on its own after an error (its default `retry: "auto"`). Without this callback, it
+// also throws the error, which Sentry reports as an unhandled `TurnstileError` (e.g., code 300010 when the challenge
+// fails in the browser). Returning `true` marks it as handled, so Turnstile only retries.
+// noinspection JSUnusedGlobalSymbols
+function onTurnstileError(errorCode) {
+  console.warn(`Turnstile error ${errorCode}. Retrying.`);
+  return true;
+}
+
 function main() {
   setupSentry();
   setupElements();
