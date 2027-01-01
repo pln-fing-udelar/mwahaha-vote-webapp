@@ -916,7 +916,7 @@ requires-dist = [
     { name = "cachetools", specifier = "<9" },
     { name = "cryptography" },
     { name = "fastapi", specifier = "<1" },
-    { name = "fsspec", extras = ["http"], marker = "extra == 'scripts'", specifier = "<2027" },
+    { name = "fsspec", extras = ["http"], marker = "extra == 'scripts'", specifier = "<2028" },
     { name = "httptools" },
     { name = "httpx2", specifier = ">=2,<3" },
     { name = "jinja2", specifier = "<4" },

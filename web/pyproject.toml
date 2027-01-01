@@ -28,7 +28,7 @@ repository = "https://github.com/pln-fing-udelar/mwahaha-vote-webapp"
 [project.optional-dependencies]
 scripts = [
     "aioitertools<1",
-    "fsspec[http]<2027",
+    "fsspec[http]<2028",
     "numpy<3",
     "pandas<4",
     "scipy<2",
